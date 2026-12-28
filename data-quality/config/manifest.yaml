@@ -4,3 +4,7 @@ tables:
   pn-UserAttributes:
     enabled: true
     config: tables/pn-user-attributes.yaml
+
+  pn-Mandate:
+    enabled: true
+    config: tables/pn-mandate.yaml
