@@ -1,0 +1,133 @@
+version: "1.0"
+
+table: pn-Mandate
+
+imageSelection:
+  priority:
+    - NewImage
+    - OldImage
+    - Keys
+
+routing:
+  cleanStatus: clean
+  quarantineStatus: quarantine
+  excludedStatus: excluded
+
+# Sono oggetto dell'ingestion soltanto i record dell'entita MANDATE.
+exclusions:
+  - name: excluded_non_mandate
+    type: not_starts_with_any
+    field: sk
+    values:
+      - "MANDATE#"
+
+checks:
+  # Identificativo obbligatorio della delega.
+  - name: check_sk_required
+    description: Mandate sort key must be present
+    type: required
+    fields:
+      - sk
+    errorCode: DQ_MANDATE_SK_REQUIRED
+
+  # Campi richiesti dalle regole di qualita del Data Contract.
+  - name: check_required_fields
+    description: Mandate mandatory attributes must be present
+    type: required
+    fields:
+      - b_delegatorisperson
+      - d_validfrom
+      - i_state
+      - s_mandateid
+    errorCode: DQ_MANDATE_REQUIRED_FIELDS
+
+  # Una delega attiva deve avere la data di accettazione.
+  - name: check_active_accepted_required
+    description: Active mandates must have an acceptance timestamp
+    type: conditional
+    when:
+      field: i_state
+      operator: allowed_values
+      values:
+        - "20"
+    rules:
+      - type: required
+        fields:
+          - t_accepted
+    errorCode: DQ_MANDATE_ACCEPTED_REQUIRED
+
+  # Gli unici stati ammessi sono pending e active.
+  - name: check_state_allowed
+    description: Mandate state must be 10 or 20
+    type: allowed_values
+    field: i_state
+    values:
+      - "10"
+      - "20"
+    errorCode: DQ_MANDATE_INVALID_STATE
+
+  # Se presente, la fine validita deve essere successiva all'inizio.
+  - name: check_validity_dates
+    description: Validity end must be later than validity start when present
+    type: conditional
+    when:
+      field: d_validto
+      operator: not_null
+    rules:
+      - type: compare_timestamps
+        leftField: d_validto
+        operator: gt
+        rightField: d_validfrom
+    errorCode: DQ_MANDATE_INVALID_VALIDITY_DATES
+
+  # Per le deleghe attive, l'accettazione deve seguire l'inizio validita.
+  - name: check_active_acceptance_date
+    description: Active mandate acceptance must be later than validity start
+    type: conditional
+    when:
+      field: i_state
+      operator: allowed_values
+      values:
+        - "20"
+    rules:
+      - type: compare_timestamps
+        leftField: t_accepted
+        operator: gt
+        rightField: d_validfrom
+    errorCode: DQ_MANDATE_INVALID_ACCEPTANCE_DATE
+
+  # Le combinazioni ammesse sono STANDARD/WEB, STANDARD/B2BPG, REVERSE/B2BPG e CIE/IO.
+  - name: check_workflow_channel
+    description: Workflow type and source channel must form an allowed pair when workflow is present
+    type: conditional
+    when:
+      field: s_workflowtype
+      operator: not_null
+    rules:
+      - type: allowed_field_pairs
+        fields:
+          - s_workflowtype
+          - s_srcchannel
+        values:
+          - ["STANDARD", "WEB"]
+          - ["STANDARD", "B2BPG"]
+          - ["REVERSE", "B2BPG"]
+          - ["CIE", "IO"]
+    errorCode: DQ_MANDATE_INVALID_WORKFLOW_CHANNEL
+
+  # Il workflow CIE richiede almeno uno IUN nella lista.
+  - name: check_cie_iuns
+    description: CIE mandates must have at least one IUN
+    type: conditional
+    when:
+      field: s_workflowtype
+      operator: allowed_values
+      values:
+        - "CIE"
+    rules:
+      - type: non_empty_list
+        field: a_iuns
+    errorCode: DQ_MANDATE_CIE_IUNS_REQUIRED
+
+# Nessun filtro sul payload previsto dal Data Contract.
+filters: []
